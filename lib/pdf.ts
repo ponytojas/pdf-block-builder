@@ -5,6 +5,8 @@ type Block = {
   size?: "sm" | "md" | "lg";
   editorState?: unknown;
   mapQuery?: string;
+  mapLat?: number;
+  mapLon?: number;
 };
 
 type TextRun = {
@@ -218,7 +220,24 @@ function drawWrappedRuns(
   return { page: currentPage, y: currentY - lineHeight };
 }
 
-async function resolveMapImage(query: string): Promise<Uint8Array | null> {
+function parseInlineCoordinates(query: string): { lat: number; lon: number } | null {
+  const m = query.trim().match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lon = Number(m[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+async function resolveCoordinates(query: string, cached?: { lat?: number; lon?: number }): Promise<{ lat: number; lon: number } | null> {
+  if (cached?.lat != null && cached?.lon != null) {
+    return { lat: cached.lat, lon: cached.lon };
+  }
+
+  const inline = parseInlineCoordinates(query);
+  if (inline) return inline;
+
   try {
     const geocode = await fetch(
       `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`,
@@ -229,7 +248,18 @@ async function resolveMapImage(query: string): Promise<Uint8Array | null> {
     const point = data[0];
     if (!point?.lat || !point?.lon) return null;
 
-    const staticUrl = `https://staticmap.openstreetmap.de/staticmap.php?center=${point.lat},${point.lon}&zoom=14&size=900x350&markers=${point.lat},${point.lon},red-pushpin`;
+    const lat = Number(point.lat);
+    const lon = Number(point.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    return { lat, lon };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveMapImage(lat: number, lon: number): Promise<Uint8Array | null> {
+  try {
+    const staticUrl = `https://staticmap.openstreetmap.de/staticmap.php?center=${lat},${lon}&zoom=14&size=900x350&markers=${lat},${lon},red-pushpin`;
     const imgResp = await fetch(staticUrl);
     if (!imgResp.ok) return null;
     return new Uint8Array(await imgResp.arrayBuffer());
@@ -275,12 +305,15 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
 
     if (block.type === "map") {
       const query = block.mapQuery?.trim() || "Madrid";
-      const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      const coords = await resolveCoordinates(query, { lat: block.mapLat, lon: block.mapLon });
+      const mapUrl = coords
+        ? `https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lon}`
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 
       page.drawText(`Map: ${query}`, { x: left, y, size: 12, font: fonts.bold, color: rgb(0.1, 0.12, 0.2) });
       y -= 18;
 
-      const mapPng = await resolveMapImage(query);
+      const mapPng = coords ? await resolveMapImage(coords.lat, coords.lon) : null;
       if (mapPng) {
         const image = await pdf.embedPng(mapPng);
         const imgH = 170;
