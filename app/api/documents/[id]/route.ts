@@ -6,6 +6,15 @@ type Params = {
   params: Promise<{ id: string }>;
 };
 
+function isValidJson(value: string): boolean {
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(_: Request, { params }: Params) {
   try {
     const { id } = await params;
@@ -30,10 +39,21 @@ export async function PATCH(request: Request, { params }: Params) {
     const data: { title?: string; blocksJson?: string } = {};
 
     if (typeof body.title === "string") {
-      data.title = body.title.trim() || "Untitled document";
+      const normalizedTitle = body.title.trim();
+      if (!normalizedTitle) {
+        return NextResponse.json({ error: "Invalid title", details: "Title cannot be empty." }, { status: 400 });
+      }
+      data.title = normalizedTitle;
     }
 
     if (typeof body.blocksJson === "string") {
+      if (!isValidJson(body.blocksJson)) {
+        return NextResponse.json(
+          { error: "Invalid blocks JSON", details: "blocksJson must be valid JSON." },
+          { status: 400 }
+        );
+      }
+
       data.blocksJson = body.blocksJson;
     }
 
