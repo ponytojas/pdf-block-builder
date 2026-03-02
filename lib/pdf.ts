@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 type Block = {
   type?: "heading" | "paragraph" | "spacer" | "map";
@@ -7,46 +7,111 @@ type Block = {
   mapQuery?: string;
 };
 
-function extractLinesFromLexical(editorState: unknown): string[] {
+type TextRun = {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  code?: boolean;
+  color?: { r: number; g: number; b: number };
+};
+
+type ParsedLine = {
+  kind: "heading" | "paragraph" | "quote" | "listItem";
+  orderedIndex?: number;
+  runs: TextRun[];
+};
+
+function hexToRgb(color?: string): { r: number; g: number; b: number } | undefined {
+  if (!color) return undefined;
+  const value = color.trim().toLowerCase();
+  const match = value.match(/^#([0-9a-f]{6})$/i);
+  if (!match) return undefined;
+  const n = match[1];
+  const r = parseInt(n.slice(0, 2), 16) / 255;
+  const g = parseInt(n.slice(2, 4), 16) / 255;
+  const b = parseInt(n.slice(4, 6), 16) / 255;
+  return { r, g, b };
+}
+
+function parseInlineStyle(style?: string): { r: number; g: number; b: number } | undefined {
+  if (!style) return undefined;
+  const entries = style.split(";").map((p) => p.trim());
+  for (const item of entries) {
+    const [k, v] = item.split(":").map((x) => x?.trim());
+    if (k === "color" && v) {
+      return hexToRgb(v);
+    }
+  }
+  return undefined;
+}
+
+function textRunsFromChildren(children: Array<Record<string, unknown>>): TextRun[] {
+  const out: TextRun[] = [];
+
+  for (const child of children) {
+    const type = typeof child.type === "string" ? child.type : "text";
+    if (type === "linebreak") {
+      out.push({ text: "\n" });
+      continue;
+    }
+
+    const text = typeof child.text === "string" ? child.text : "";
+    if (!text) continue;
+
+    const format = typeof child.format === "number" ? child.format : 0;
+    out.push({
+      text,
+      bold: Boolean(format & 1),
+      italic: Boolean(format & 2),
+      strike: Boolean(format & 4),
+      underline: Boolean(format & 8),
+      code: Boolean(format & 16),
+      color: parseInlineStyle(typeof child.style === "string" ? child.style : undefined),
+    });
+  }
+
+  return out;
+}
+
+function parseLexicalLines(editorState: unknown): ParsedLine[] {
   if (!editorState || typeof editorState !== "object") return [];
   const root = (editorState as { root?: { children?: Array<Record<string, unknown>> } }).root;
-  if (!root?.children || !Array.isArray(root.children)) return [];
+  const children = root?.children;
+  if (!Array.isArray(children)) return [];
 
-  const lines: string[] = [];
+  const lines: ParsedLine[] = [];
 
-  function walk(node: Record<string, unknown>) {
-    const type = typeof node.type === "string" ? node.type : "";
+  for (const node of children) {
+    const type = typeof node.type === "string" ? node.type : "paragraph";
 
     if (type === "list") {
-      const ordered = node.listType === "number";
+      const listType = node.listType === "number" ? "number" : "bullet";
       const items = Array.isArray(node.children) ? (node.children as Array<Record<string, unknown>>) : [];
       items.forEach((item, idx) => {
-        const text = collectInlineText(item).trim();
-        if (text) lines.push(ordered ? `${idx + 1}. ${text}` : `• ${text}`);
+        const itemChildren = Array.isArray(item.children) ? (item.children as Array<Record<string, unknown>>) : [];
+        const runs = textRunsFromChildren(itemChildren);
+        if (runs.length) {
+          lines.push({ kind: "listItem", orderedIndex: listType === "number" ? idx + 1 : undefined, runs });
+        }
       });
-      return;
+      continue;
     }
 
-    const text = collectInlineText(node).trim();
-    if (text) lines.push(text);
-  }
+    const nodeChildren = Array.isArray(node.children) ? (node.children as Array<Record<string, unknown>>) : [];
+    const runs = textRunsFromChildren(nodeChildren);
+    if (!runs.length) continue;
 
-  function collectInlineText(node: Record<string, unknown>): string {
-    const children = Array.isArray(node.children) ? (node.children as Array<Record<string, unknown>>) : [];
-    if (!children.length) {
-      return typeof node.text === "string" ? node.text : "";
+    if (type === "heading") {
+      lines.push({ kind: "heading", runs });
+    } else if (type === "quote") {
+      lines.push({ kind: "quote", runs });
+    } else {
+      lines.push({ kind: "paragraph", runs });
     }
-
-    return children
-      .map((child) => {
-        const childType = typeof child.type === "string" ? child.type : "";
-        if (childType === "linebreak") return "\n";
-        return collectInlineText(child);
-      })
-      .join("");
   }
 
-  root.children.forEach((n) => walk(n));
   return lines;
 }
 
@@ -67,36 +132,101 @@ function spacerHeight(size: Block["size"]) {
   return 18;
 }
 
-function wrapLine(text: string, maxChars = 95): string[] {
-  if (text.length <= maxChars) return [text];
-  const words = text.split(" ");
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length > maxChars) {
-      if (current) lines.push(current);
-      current = word;
-    } else {
-      current = candidate;
-    }
+function ensurePage(pdf: PDFDocument, page: PDFPage, y: number) {
+  if (y >= 72) return { page, y };
+  const next = pdf.addPage([595.28, 841.89]);
+  return { page: next, y: next.getHeight() - 48 };
+}
+
+function addLinkAnnotation(page: PDFPage, x: number, y: number, width: number, height: number, url: string) {
+  const link = page.doc.context.obj({
+    Type: "Annot",
+    Subtype: "Link",
+    Rect: [x, y, x + width, y + height],
+    Border: [0, 0, 0],
+    A: {
+      Type: "Action",
+      S: "URI",
+      URI: PDFString.of(url),
+    },
+  });
+
+  const linkRef = page.doc.context.register(link);
+  const annots = page.node.lookup(PDFName.of("Annots"));
+
+  if (annots) {
+    (annots as any).push(linkRef);
+  } else {
+    page.node.set(PDFName.of("Annots"), page.doc.context.obj([linkRef]));
   }
-  if (current) lines.push(current);
-  return lines;
+}
+
+function drawRuns(
+  page: PDFPage,
+  runs: TextRun[],
+  x: number,
+  y: number,
+  size: number,
+  fonts: { regular: PDFFont; bold: PDFFont; italic: PDFFont; boldItalic: PDFFont }
+) {
+  let cursorX = x;
+
+  for (const run of runs) {
+    if (run.text === "\n") {
+      continue;
+    }
+
+    const font = run.bold && run.italic ? fonts.boldItalic : run.bold ? fonts.bold : run.italic ? fonts.italic : fonts.regular;
+    const color = run.color ?? { r: 0.07, g: 0.1, b: 0.16 };
+
+    page.drawText(run.text, {
+      x: cursorX,
+      y,
+      size,
+      font,
+      color: rgb(color.r, color.g, color.b),
+    });
+
+    const width = font.widthOfTextAtSize(run.text, size);
+
+    if (run.underline) {
+      page.drawLine({
+        start: { x: cursorX, y: y - 1.5 },
+        end: { x: cursorX + width, y: y - 1.5 },
+        thickness: 0.8,
+        color: rgb(color.r, color.g, color.b),
+      });
+    }
+
+    if (run.strike) {
+      page.drawLine({
+        start: { x: cursorX, y: y + size * 0.32 },
+        end: { x: cursorX + width, y: y + size * 0.32 },
+        thickness: 0.8,
+        color: rgb(color.r, color.g, color.b),
+      });
+    }
+
+    cursorX += width;
+  }
 }
 
 export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   let page = pdf.addPage([595.28, 841.89]); // A4
 
-  const fontRegular = await pdf.embedFont(StandardFonts.Helvetica);
-  const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const fonts = {
+    regular: await pdf.embedFont(StandardFonts.Helvetica),
+    bold: await pdf.embedFont(StandardFonts.HelveticaBold),
+    italic: await pdf.embedFont(StandardFonts.HelveticaOblique),
+    boldItalic: await pdf.embedFont(StandardFonts.HelveticaBoldOblique),
+  };
 
   let y = page.getHeight() - 48;
   const left = 48;
 
   const safeTitle = title?.trim() || "Untitled";
-  page.drawText(safeTitle, { x: left, y, size: 24, font: fontBold, color: rgb(0.07, 0.1, 0.16) });
+  page.drawText(safeTitle, { x: left, y, size: 24, font: fonts.bold, color: rgb(0.07, 0.1, 0.16) });
   y -= 34;
 
   let blocks: Block[] = [];
@@ -108,10 +238,7 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
   }
 
   for (const block of blocks) {
-    if (y < 72) {
-      page = pdf.addPage([595.28, 841.89]);
-      y = page.getHeight() - 48;
-    }
+    ({ page, y } = ensurePage(pdf, page, y));
 
     if (block.type === "spacer") {
       y -= spacerHeight(block.size);
@@ -119,31 +246,75 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
     }
 
     if (block.type === "map") {
-      const txt = `Map: ${block.mapQuery?.trim() || "(no query)"}`;
-      page.drawText(txt, { x: left, y, size: 11, font: fontRegular, color: rgb(0.2, 0.2, 0.2) });
-      y -= 22;
-      page.drawRectangle({ x: left, y: y - 120, width: 500, height: 120, borderColor: rgb(0.7, 0.7, 0.7), borderWidth: 1 });
-      page.drawText("[Map preview placeholder]", { x: left + 12, y: y - 60, size: 12, font: fontRegular, color: rgb(0.5, 0.5, 0.5) });
-      y -= 136;
+      const query = block.mapQuery?.trim() || "Madrid";
+      const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+
+      page.drawText(`Map: ${query}`, {
+        x: left,
+        y,
+        size: 12,
+        font: fonts.bold,
+        color: rgb(0.1, 0.12, 0.2),
+      });
+      y -= 18;
+
+      page.drawRectangle({
+        x: left,
+        y: y - 100,
+        width: 500,
+        height: 100,
+        borderColor: rgb(0.7, 0.7, 0.7),
+        borderWidth: 1,
+      });
+      page.drawText("Open in Google Maps:", {
+        x: left + 10,
+        y: y - 24,
+        size: 11,
+        font: fonts.regular,
+        color: rgb(0.3, 0.3, 0.3),
+      });
+
+      const linkX = left + 10;
+      const linkY = y - 42;
+      const linkSize = 10;
+
+      page.drawText(mapUrl, {
+        x: linkX,
+        y: linkY,
+        size: linkSize,
+        font: fonts.regular,
+        color: rgb(0.12, 0.35, 0.85),
+      });
+
+      const linkWidth = fonts.regular.widthOfTextAtSize(mapUrl, linkSize);
+      addLinkAnnotation(page, linkX, linkY - 2, linkWidth, linkSize + 4, mapUrl);
+
+      y -= 118;
       continue;
     }
 
-    const heading = block.type === "heading";
-    const size = sizeToFont(block.size, heading);
-    const lines = extractLinesFromLexical(block.editorState);
-    const rendered = lines.length ? lines : [heading ? "Heading" : "Paragraph"];
+    const parsedLines = parseLexicalLines(block.editorState);
+    if (!parsedLines.length) {
+      parsedLines.push({
+        kind: block.type === "heading" ? "heading" : "paragraph",
+        runs: [{ text: block.type === "heading" ? "Heading" : "Paragraph" }],
+      });
+    }
 
-    for (const l of rendered) {
-      for (const segment of wrapLine(l, 95)) {
-        page.drawText(segment, {
-          x: left,
-          y,
-          size,
-          font: heading ? fontBold : fontRegular,
-          color: rgb(0.07, 0.1, 0.16),
-        });
-        y -= heading ? size + 8 : size + 6;
+    for (const line of parsedLines) {
+      ({ page, y } = ensurePage(pdf, page, y));
+
+      const isHeading = line.kind === "heading";
+      const fontSize = sizeToFont(block.size, isHeading);
+
+      let prefixRuns: TextRun[] = [];
+      if (line.kind === "quote") prefixRuns = [{ text: "❝ ", color: { r: 0.35, g: 0.35, b: 0.35 } }];
+      if (line.kind === "listItem") {
+        prefixRuns = [{ text: line.orderedIndex ? `${line.orderedIndex}. ` : "• " }];
       }
+
+      drawRuns(page, [...prefixRuns, ...line.runs], left, y, fontSize, fonts);
+      y -= isHeading ? fontSize + 8 : fontSize + 6;
     }
 
     y -= 6;

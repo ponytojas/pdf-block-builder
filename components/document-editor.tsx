@@ -375,7 +375,7 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
               {blocks.map((block, index) => (
                 <li key={block.id} className="space-y-2 rounded-md border border-slate-200 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">#{index + 1} · {block.type}</span>
+                    <span className="text-sm font-medium">#{index + 1} · {block.type === "heading" ? (lang === "es" ? "encabezado" : "heading") : block.type === "paragraph" ? (lang === "es" ? "párrafo" : "paragraph") : block.type === "spacer" ? (lang === "es" ? "espaciador" : "spacer") : (lang === "es" ? "mapa" : "map")}</span>
                     <div className="flex gap-1">
                       <Button type="button" variant="outline" onClick={() => moveBlock(block.id, -1)} disabled={index === 0}>↑</Button>
                       <Button type="button" variant="outline" onClick={() => moveBlock(block.id, 1)} disabled={index === blocks.length - 1}>↓</Button>
@@ -435,7 +435,7 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
                     const query = block.mapQuery?.trim() || "Madrid";
                     return (
                       <div key={block.id} className="space-y-2">
-                        <div className="text-xs text-slate-500">Map: {query}</div>
+                        <div className="text-xs text-slate-500">{lang === "es" ? "Mapa" : "Map"}: {query}</div>
                         <iframe title={`map-${block.id}`} src={getMapEmbedUrl(query)} className="h-64 w-full rounded-md border border-slate-200" loading="lazy" />
                       </div>
                     );
@@ -444,7 +444,7 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
                   const richNodes = renderLexicalNodes(block.editorState);
 
                   if (richNodes.length === 0) {
-                    const fallback = block.type === "heading" ? "Heading" : "Paragraph text";
+                    const fallback = block.type === "heading" ? (lang === "es" ? "Encabezado" : "Heading") : (lang === "es" ? "Texto de párrafo" : "Paragraph text");
                     return block.type === "heading" ? (
                       <h4 key={block.id} className={`font-semibold text-slate-900 ${sizeClass(block.type, block.size)}`}>{fallback}</h4>
                     ) : (
