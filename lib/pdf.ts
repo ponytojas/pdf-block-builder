@@ -238,6 +238,27 @@ async function resolveCoordinates(query: string, cached?: { lat?: number; lon?: 
   const inline = parseInlineCoordinates(query);
   if (inline) return inline;
 
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+
+  if (googleKey) {
+    try {
+      const geocode = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${googleKey}`
+      );
+      if (geocode.ok) {
+        const data = (await geocode.json()) as {
+          results?: Array<{ geometry?: { location?: { lat?: number; lng?: number } } }>;
+        };
+        const loc = data.results?.[0]?.geometry?.location;
+        if (loc?.lat != null && loc?.lng != null) {
+          return { lat: loc.lat, lon: loc.lng };
+        }
+      }
+    } catch {
+      // fallback below
+    }
+  }
+
   try {
     const geocode = await fetch(
       `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`,
@@ -265,7 +286,27 @@ function latLonToTile(lat: number, lon: number, zoom: number) {
   return { x, y };
 }
 
-async function resolveMapImage(lat: number, lon: number): Promise<{ png: Uint8Array; markerX: number; markerY: number } | null> {
+async function resolveMapImage(lat: number, lon: number): Promise<{ png: Uint8Array; markerX: number; markerY: number; width: number; height: number } | null> {
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+
+  if (googleKey) {
+    try {
+      const googleStatic = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lon}&zoom=16&size=1280x720&scale=2&maptype=satellite&markers=color:red|${lat},${lon}&key=${googleKey}`;
+      const gResp = await fetch(googleStatic);
+      if (gResp.ok) {
+        return {
+          png: new Uint8Array(await gResp.arrayBuffer()),
+          markerX: 640,
+          markerY: 360,
+          width: 1280,
+          height: 720,
+        };
+      }
+    } catch {
+      // fallback below
+    }
+  }
+
   try {
     const zoom = 14;
     const tile = latLonToTile(lat, lon, zoom);
@@ -282,6 +323,8 @@ async function resolveMapImage(lat: number, lon: number): Promise<{ png: Uint8Ar
       png: new Uint8Array(await imgResp.arrayBuffer()),
       markerX,
       markerY,
+      width: 256,
+      height: 256,
     };
   } catch {
     return null;
@@ -340,8 +383,8 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
         const imgY = y - imgH;
         page.drawImage(image, { x: left, y: imgY, width: contentWidth, height: imgH });
 
-        const markerDrawX = left + (mapData.markerX / 256) * contentWidth;
-        const markerDrawY = imgY + ((256 - mapData.markerY) / 256) * imgH;
+        const markerDrawX = left + (mapData.markerX / mapData.width) * contentWidth;
+        const markerDrawY = imgY + ((mapData.height - mapData.markerY) / mapData.height) * imgH;
         page.drawCircle({ x: markerDrawX, y: markerDrawY, size: 5, color: rgb(0.85, 0.1, 0.1), borderWidth: 1, borderColor: rgb(1, 1, 1) });
 
         addLinkAnnotation(page, left, imgY, contentWidth, imgH, mapUrl);
