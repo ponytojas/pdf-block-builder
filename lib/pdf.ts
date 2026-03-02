@@ -1,4 +1,4 @@
-import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 type Block = {
   type?: "heading" | "paragraph" | "spacer" | "map";
@@ -125,9 +125,13 @@ function addLinkAnnotation(page: PDFPage, x: number, y: number, width: number, h
   });
 
   const ref = page.doc.context.register(link);
-  const annots = page.node.lookup(PDFName.of("Annots"));
-  if (annots) (annots as any).push(ref);
-  else page.node.set(PDFName.of("Annots"), page.doc.context.obj([ref]));
+  const annots = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+
+  if (annots) {
+    annots.push(ref);
+  } else {
+    page.node.set(PDFName.of("Annots"), page.doc.context.obj([ref]));
+  }
 }
 
 function pickFont(run: TextRun, fonts: { regular: PDFFont; bold: PDFFont; italic: PDFFont; boldItalic: PDFFont }) {
