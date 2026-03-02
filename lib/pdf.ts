@@ -112,9 +112,10 @@ function spacerHeight(size: Block["size"]) {
 }
 
 function mapWidthFactor(size: Block["size"]) {
-  if (size === "sm") return 0.55;
+  // Make differences very visible in exported PDF.
+  if (size === "sm") return 0.38;
   if (size === "lg") return 0.9;
-  return 0.72;
+  return 0.62;
 }
 
 function ensurePage(pdf: PDFDocument, page: PDFPage, y: number) {
@@ -387,7 +388,8 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
         const image = await pdf.embedPng(mapData.png);
 
         // Preserve aspect ratio to avoid flattening/distortion.
-        const imgW = contentWidth * mapWidthFactor(block.size);
+        const mapSize = block.size ?? "md";
+        const imgW = contentWidth * mapWidthFactor(mapSize);
         const imgH = (image.height / image.width) * imgW;
 
         if (y - imgH < 72) {
