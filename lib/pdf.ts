@@ -259,7 +259,7 @@ async function resolveCoordinates(query: string, cached?: { lat?: number; lon?: 
 
 async function resolveMapImage(lat: number, lon: number): Promise<Uint8Array | null> {
   try {
-    const staticUrl = `https://staticmap.openstreetmap.de/staticmap.php?center=${lat},${lon}&zoom=14&size=900x350&markers=${lat},${lon},red-pushpin`;
+    const staticUrl = `https://static-maps.yandex.ru/1.x/?ll=${lon},${lat}&size=900,350&z=14&l=map&pt=${lon},${lat},pm2rdm`;
     const imgResp = await fetch(staticUrl);
     if (!imgResp.ok) return null;
     return new Uint8Array(await imgResp.arrayBuffer());
@@ -317,18 +317,19 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
       if (mapPng) {
         const image = await pdf.embedPng(mapPng);
         const imgH = 170;
-        page.drawImage(image, { x: left, y: y - imgH, width: contentWidth, height: imgH });
+        const imgY = y - imgH;
+        page.drawImage(image, { x: left, y: imgY, width: contentWidth, height: imgH });
+        addLinkAnnotation(page, left, imgY, contentWidth, imgH, mapUrl);
         y -= imgH + 10;
       } else {
         page.drawRectangle({ x: left, y: y - 100, width: contentWidth, height: 100, borderColor: rgb(0.7, 0.7, 0.7), borderWidth: 1 });
         page.drawText("[Map screenshot unavailable]", { x: left + 10, y: y - 48, size: 11, font: fonts.regular, color: rgb(0.45, 0.45, 0.45) });
-        y -= 110;
+        const linkSize = 10;
+        page.drawText(mapUrl, { x: left, y: y - 118, size: linkSize, font: fonts.regular, color: rgb(0.12, 0.35, 0.85) });
+        addLinkAnnotation(page, left, y - 120, fonts.regular.widthOfTextAtSize(mapUrl, linkSize), linkSize + 4, mapUrl);
+        y -= 132;
       }
 
-      const linkSize = 10;
-      page.drawText(mapUrl, { x: left, y, size: linkSize, font: fonts.regular, color: rgb(0.12, 0.35, 0.85) });
-      addLinkAnnotation(page, left, y - 2, fonts.regular.widthOfTextAtSize(mapUrl, linkSize), linkSize + 4, mapUrl);
-      y -= 18;
       continue;
     }
 
