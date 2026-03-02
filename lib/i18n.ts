@@ -22,6 +22,8 @@ export const copy = {
     deleteDocument: "Delete document",
     confirmDelete: "This will permanently delete this document. Continue?",
     deleting: "Deleting...",
+    generatePdf: "Generate PDF",
+    generatingPdf: "Generating PDF...",
   },
   es: {
     appTitle: "Constructor de PDF por bloques",
@@ -40,5 +42,7 @@ export const copy = {
     deleteDocument: "Borrar documento",
     confirmDelete: "Esto borrará el documento de forma permanente. ¿Continuar?",
     deleting: "Borrando...",
+    generatePdf: "Generar PDF",
+    generatingPdf: "Generando PDF...",
   },
 } as const;

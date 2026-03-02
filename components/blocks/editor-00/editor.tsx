@@ -9,6 +9,7 @@ import { EditorState, SerializedEditorState } from "lexical"
 
 import { editorTheme } from "@/components/editor/themes/editor-theme"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { type Lang } from "@/lib/i18n"
 
 import { nodes } from "./nodes"
 import { Plugins } from "./plugins"
@@ -27,11 +28,13 @@ export function Editor({
   editorSerializedState,
   onChange,
   onSerializedChange,
+  lang = "en",
 }: {
   editorState?: EditorState
   editorSerializedState?: SerializedEditorState
   onChange?: (editorState: EditorState) => void
   onSerializedChange?: (editorSerializedState: SerializedEditorState) => void
+  lang?: Lang
 }) {
   return (
     <div className="bg-background overflow-hidden rounded-lg border shadow">
@@ -45,7 +48,7 @@ export function Editor({
         }}
       >
         <TooltipProvider>
-          <Plugins />
+          <Plugins lang={lang} />
 
           <OnChangePlugin
             ignoreSelectionChange={true}

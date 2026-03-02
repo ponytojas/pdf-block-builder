@@ -235,6 +235,7 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
   const [blocks, setBlocks] = useState<Block[]>(() => parseInitialBlocks(initialBlocksJson));
   const [status, setStatus] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   const trimmedTitle = title.trim();
   const titleError = trimmedTitle.length === 0 ? (lang === "es" ? "El título no puede estar vacío." : "Title cannot be empty.") : "";
@@ -292,6 +293,34 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
     router.refresh();
   }
 
+  async function onGeneratePdf() {
+    setIsGeneratingPdf(true);
+    setStatus(t.generatingPdf);
+
+    try {
+      const response = await fetch(`/api/documents/${id}/pdf`, { method: "POST" });
+      if (!response.ok) {
+        setStatus(lang === "es" ? "No se pudo generar el PDF." : "Failed to generate PDF.");
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${trimmedTitle || "document"}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatus(lang === "es" ? "PDF generado" : "PDF generated");
+    } catch {
+      setStatus(lang === "es" ? "Error al generar PDF." : "Error generating PDF.");
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  }
+
   async function onSave() {
     if (!isValid) {
       setStatus(lang === "es" ? "Corrige los errores antes de guardar." : "Please fix validation errors before saving.");
@@ -325,7 +354,7 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
   return (
     <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
       <div className="space-y-2">
-        <label htmlFor="title" className="text-sm font-medium">Title</label>
+        <label htmlFor="title" className="text-sm font-medium">{lang === "es" ? "Título" : "Title"}</label>
         <input id="title" value={title} onChange={(event) => setTitle(event.target.value)} className="h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none ring-offset-white focus-visible:ring-2" />
         {titleError ? <p className="text-xs text-red-600">{titleError}</p> : null}
       </div>
@@ -333,14 +362,14 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-3 rounded-md border border-slate-200 p-3">
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => addBlock("heading")}>+ Heading</Button>
-            <Button type="button" variant="outline" onClick={() => addBlock("paragraph")}>+ Paragraph</Button>
-            <Button type="button" variant="outline" onClick={() => addBlock("spacer")}>+ Spacer</Button>
-            <Button type="button" variant="outline" onClick={() => addBlock("map")}>+ Map</Button>
+            <Button type="button" variant="outline" onClick={() => addBlock("heading")}>{lang === "es" ? "+ Encabezado" : "+ Heading"}</Button>
+            <Button type="button" variant="outline" onClick={() => addBlock("paragraph")}>{lang === "es" ? "+ Párrafo" : "+ Paragraph"}</Button>
+            <Button type="button" variant="outline" onClick={() => addBlock("spacer")}>{lang === "es" ? "+ Espaciador" : "+ Spacer"}</Button>
+            <Button type="button" variant="outline" onClick={() => addBlock("map")}>{lang === "es" ? "+ Mapa" : "+ Map"}</Button>
           </div>
 
           {blocks.length === 0 ? (
-            <p className="rounded-md border border-dashed border-slate-300 p-3 text-sm text-slate-500">No blocks yet. Add your first block.</p>
+            <p className="rounded-md border border-dashed border-slate-300 p-3 text-sm text-slate-500">{lang === "es" ? "Aún no hay bloques. Añade el primero." : "No blocks yet. Add your first block."}</p>
           ) : (
             <ul className="space-y-3">
               {blocks.map((block, index) => (
@@ -350,12 +379,13 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
                     <div className="flex gap-1">
                       <Button type="button" variant="outline" onClick={() => moveBlock(block.id, -1)} disabled={index === 0}>↑</Button>
                       <Button type="button" variant="outline" onClick={() => moveBlock(block.id, 1)} disabled={index === blocks.length - 1}>↓</Button>
-                      <Button type="button" variant="outline" onClick={() => removeBlock(block.id)}>Remove</Button>
+                      <Button type="button" variant="outline" onClick={() => removeBlock(block.id)}>{lang === "es" ? "Eliminar" : "Remove"}</Button>
                     </div>
                   </div>
 
                   {(block.type === "heading" || block.type === "paragraph") && block.editorState ? (
                     <Editor
+                      lang={lang}
                       editorSerializedState={block.editorState}
                       onSerializedChange={(value) => updateBlock(block.id, { editorState: value })}
                     />
@@ -363,11 +393,11 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
 
                   {block.type === "map" ? (
                     <div className="space-y-2">
-                      <label className="text-sm">Map query (address or coordinates)</label>
+                      <label className="text-sm">{lang === "es" ? "Consulta del mapa (dirección o coordenadas)" : "Map query (address or coordinates)"}</label>
                       <input
                         value={block.mapQuery ?? ""}
                         onChange={(event) => updateBlock(block.id, { mapQuery: event.target.value })}
-                        placeholder="e.g. 40.4168,-3.7038 or Gran Vía, Madrid"
+                        placeholder={lang === "es" ? "p. ej. 40.4168,-3.7038 o Gran Vía, Madrid" : "e.g. 40.4168,-3.7038 or Gran Vía, Madrid"}
                         className="h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none ring-offset-white focus-visible:ring-2"
                       />
                     </div>
@@ -375,11 +405,11 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
 
                   {block.type === "spacer" || block.type === "map" ? (
                     <div className="flex items-center gap-2 text-sm">
-                      <label>Size</label>
+                      <label>{lang === "es" ? "Tamaño" : "Size"}</label>
                       <select value={block.size ?? "md"} onChange={(event) => updateBlock(block.id, { size: event.target.value as BlockSize })} className="h-8 rounded-md border border-slate-300 px-2">
-                        <option value="sm">Small</option>
-                        <option value="md">Medium</option>
-                        <option value="lg">Large</option>
+                        <option value="sm">{lang === "es" ? "Pequeño" : "Small"}</option>
+                        <option value="md">{lang === "es" ? "Medio" : "Medium"}</option>
+                        <option value="lg">{lang === "es" ? "Grande" : "Large"}</option>
                       </select>
                     </div>
                   ) : null}
@@ -393,7 +423,7 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
           <h3 className="text-sm font-semibold text-slate-700">{lang === "es" ? "Vista previa" : "Live preview"}</h3>
           <div className="min-h-72 rounded-md border border-slate-200 bg-slate-50 p-5">
             {blocks.length === 0 ? (
-              <p className="text-sm text-slate-500">Add blocks to see the preview.</p>
+              <p className="text-sm text-slate-500">{lang === "es" ? "Añade bloques para ver la vista previa." : "Add blocks to see the preview."}</p>
             ) : (
               <div className="space-y-3">
                 {blocks.map((block) => {
@@ -437,8 +467,9 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: Do
 
       <div className="flex items-center gap-3">
         <Button type="button" variant="outline" onClick={onDelete}>{t.deleteDocument}</Button>
+        <Button type="button" variant="outline" onClick={onGeneratePdf} disabled={isGeneratingPdf}>{isGeneratingPdf ? t.generatingPdf : t.generatePdf}</Button>
         <Button onClick={onSave} disabled={isSaving || !isDirty || !isValid}>{isSaving ? (lang === "es" ? "Guardando..." : "Saving...") : (lang === "es" ? "Guardar" : "Save")}</Button>
-        {status ? <span className={`text-sm ${status === "Saved" || status === "Guardado" ? "text-emerald-700" : "text-slate-600"}`}>{status}</span> : isDirty ? <span className="text-sm text-amber-700">{lang === "es" ? "Cambios sin guardar" : "Unsaved changes"}</span> : <span className="text-sm text-slate-500">{lang === "es" ? "Sin cambios" : "No changes"}</span>}
+        {status ? <span className={`text-sm ${status === "Saved" || status === "Guardado" || status === "PDF generated" || status === "PDF generado" ? "text-emerald-700" : "text-slate-600"}`}>{status}</span> : isDirty ? <span className="text-sm text-amber-700">{lang === "es" ? "Cambios sin guardar" : "Unsaved changes"}</span> : <span className="text-sm text-slate-500">{lang === "es" ? "Sin cambios" : "No changes"}</span>}
       </div>
     </div>
   );

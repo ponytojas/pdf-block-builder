@@ -10,8 +10,9 @@ import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND, REMOVE_LIST
 
 import { ContentEditable } from "@/components/editor/editor-ui/content-editable";
 import { Button } from "@/components/ui/button";
+import { type Lang } from "@/lib/i18n";
 
-function Toolbar() {
+function Toolbar({ lang }: { lang: Lang }) {
   const [editor] = useLexicalComposerContext();
 
   function setHeading(tag: "h1" | "h2") {
@@ -59,15 +60,15 @@ function Toolbar() {
       <Button type="button" variant="outline" onClick={() => setHeading("h1")}>H1</Button>
       <Button type="button" variant="outline" onClick={() => setHeading("h2")}>H2</Button>
       <Button type="button" variant="outline" onClick={() => setParagraph()}>P</Button>
-      <Button type="button" variant="outline" onClick={() => setQuote()}>Quote</Button>
-      <Button type="button" variant="outline" onClick={() => editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)}>• List</Button>
-      <Button type="button" variant="outline" onClick={() => editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)}>1. List</Button>
-      <Button type="button" variant="outline" onClick={() => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined)}>No list</Button>
+      <Button type="button" variant="outline" onClick={() => setQuote()}>{lang === "es" ? "Cita" : "Quote"}</Button>
+      <Button type="button" variant="outline" onClick={() => editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)}>{lang === "es" ? "• Lista" : "• List"}</Button>
+      <Button type="button" variant="outline" onClick={() => editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)}>{lang === "es" ? "1. Lista" : "1. List"}</Button>
+      <Button type="button" variant="outline" onClick={() => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined)}>{lang === "es" ? "Quitar lista" : "No list"}</Button>
       <div className="ml-auto flex items-center gap-2">
-        <span className="text-xs text-slate-500">Font color</span>
+        <span className="text-xs text-slate-500">{lang === "es" ? "Color de fuente" : "Font color"}</span>
         <input
           type="color"
-          aria-label="Font color"
+          aria-label={lang === "es" ? "Color de fuente" : "Font color"}
           defaultValue="#111827"
           onChange={(event) => setColor(event.target.value)}
           className="h-8 w-10 cursor-pointer rounded border border-slate-300 bg-white p-1"
@@ -77,7 +78,7 @@ function Toolbar() {
   );
 }
 
-export function Plugins() {
+export function Plugins({ lang = "en" }: { lang?: Lang }) {
   const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null);
 
   const onRef = (_floatingAnchorElem: HTMLDivElement) => {
@@ -88,13 +89,13 @@ export function Plugins() {
 
   return (
     <div className="relative">
-      <Toolbar />
+      <Toolbar lang={lang} />
       <div className="relative">
         <RichTextPlugin
           contentEditable={
             <div className="">
               <div className="" ref={onRef}>
-                <ContentEditable placeholder={"Start typing ..."} className="ContentEditable__root relative block min-h-40 overflow-auto px-4 py-3 focus:outline-none" />
+                <ContentEditable placeholder={lang === "es" ? "Empieza a escribir..." : "Start typing ..."} className="ContentEditable__root relative block min-h-40 overflow-auto px-4 py-3 focus:outline-none" />
               </div>
             </div>
           }
