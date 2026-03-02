@@ -20,7 +20,7 @@ export default async function DocumentPage({ params }: Props) {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-4xl flex-col gap-6 p-8">
+    <main className="flex min-h-screen w-full flex-col gap-6 p-8">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Editor</h1>
         <Link href="/" className="text-sm text-slate-600 hover:text-slate-900">

@@ -319,14 +319,16 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson }: Document
                     </div>
                   ) : null}
 
-                  <div className="flex items-center gap-2 text-sm">
-                    <label>Size</label>
-                    <select value={block.size ?? "md"} onChange={(event) => updateBlock(block.id, { size: event.target.value as BlockSize })} className="h-8 rounded-md border border-slate-300 px-2">
-                      <option value="sm">Small</option>
-                      <option value="md">Medium</option>
-                      <option value="lg">Large</option>
-                    </select>
-                  </div>
+                  {block.type === "spacer" || block.type === "map" ? (
+                    <div className="flex items-center gap-2 text-sm">
+                      <label>Size</label>
+                      <select value={block.size ?? "md"} onChange={(event) => updateBlock(block.id, { size: event.target.value as BlockSize })} className="h-8 rounded-md border border-slate-300 px-2">
+                        <option value="sm">Small</option>
+                        <option value="md">Medium</option>
+                        <option value="lg">Large</option>
+                      </select>
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>

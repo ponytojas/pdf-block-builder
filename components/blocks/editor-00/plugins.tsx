@@ -64,10 +64,14 @@ function Toolbar() {
       <Button type="button" variant="outline" onClick={() => editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)}>1. List</Button>
       <Button type="button" variant="outline" onClick={() => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined)}>No list</Button>
       <div className="ml-auto flex items-center gap-2">
-        <span className="text-xs text-slate-500">Color</span>
-        <button type="button" className="h-6 w-6 rounded border" style={{ background: "#111827" }} onClick={() => setColor("#111827")} />
-        <button type="button" className="h-6 w-6 rounded border" style={{ background: "#dc2626" }} onClick={() => setColor("#dc2626")} />
-        <button type="button" className="h-6 w-6 rounded border" style={{ background: "#2563eb" }} onClick={() => setColor("#2563eb")} />
+        <span className="text-xs text-slate-500">Font color</span>
+        <input
+          type="color"
+          aria-label="Font color"
+          defaultValue="#111827"
+          onChange={(event) => setColor(event.target.value)}
+          className="h-8 w-10 cursor-pointer rounded border border-slate-300 bg-white p-1"
+        />
       </div>
     </div>
   );

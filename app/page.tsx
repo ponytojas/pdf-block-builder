@@ -39,7 +39,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col gap-8 p-8">
+    <main className="flex min-h-screen w-full flex-col gap-8 p-8">
       <header className="space-y-2">
         <h1 className="text-3xl font-semibold">PDF Block Builder</h1>
         <p className="text-sm text-slate-600">Start a document and edit its title + JSON block payload.</p>
