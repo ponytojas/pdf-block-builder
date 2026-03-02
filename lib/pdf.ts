@@ -381,7 +381,7 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
         const image = await pdf.embedPng(mapData.png);
 
         // Preserve aspect ratio to avoid flattening/distortion.
-        const imgW = contentWidth;
+        const imgW = contentWidth * 0.72;
         const imgH = (image.height / image.width) * imgW;
 
         if (y - imgH < 72) {
