@@ -129,7 +129,7 @@ function getMapEmbedUrl(query: string) {
 
 function parseInlineStyle(style?: string): CSSProperties {
   if (!style) return {};
-  const out: React.CSSProperties = {};
+  const out: CSSProperties = {};
   for (const entry of style.split(";")) {
     const [k, v] = entry.split(":").map((s) => s?.trim());
     if (!k || !v) continue;
@@ -155,39 +155,74 @@ function applyFormat(text: string, format: number, style?: string, key?: string)
   return node;
 }
 
+function renderInlineChildren(children: Array<Record<string, unknown>>, baseKey: string) {
+  return children.map((child, idx) => {
+    const childType = typeof child.type === "string" ? child.type : "text";
+
+    if (childType === "linebreak") {
+      return <br key={`${baseKey}-br-${idx}`} />;
+    }
+
+    const text = typeof child.text === "string" ? child.text : "";
+    const format = typeof child.format === "number" ? child.format : 0;
+    const style = typeof child.style === "string" ? child.style : undefined;
+
+    return <span key={`${baseKey}-t-${idx}`}>{applyFormat(text, format, style, `${baseKey}-t-${idx}`)}</span>;
+  });
+}
+
+function renderLexicalNode(node: Record<string, unknown>, key: string): ReactNode {
+  const type = typeof node.type === "string" ? node.type : "paragraph";
+  const children = Array.isArray(node.children) ? (node.children as Array<Record<string, unknown>>) : [];
+
+  if (type === "list") {
+    const listType = node.listType === "number" ? "number" : "bullet";
+    const listItems = children.map((child, idx) => renderLexicalNode(child, `${key}-li-${idx}`));
+
+    return listType === "number" ? (
+      <ol key={key} className="list-decimal pl-6 text-slate-700">{listItems}</ol>
+    ) : (
+      <ul key={key} className="list-disc pl-6 text-slate-700">{listItems}</ul>
+    );
+  }
+
+  if (type === "listitem") {
+    if (children.length === 0) {
+      return <li key={key} className="leading-relaxed text-slate-700" />;
+    }
+
+    const hasBlockChildren = children.some((child) => typeof child.type === "string" && child.type !== "text" && child.type !== "linebreak");
+
+    if (hasBlockChildren) {
+      return <li key={key} className="space-y-1">{children.map((child, idx) => renderLexicalNode(child, `${key}-c-${idx}`))}</li>;
+    }
+
+    return <li key={key} className="leading-relaxed text-slate-700">{renderInlineChildren(children, `${key}-inline`)}</li>;
+  }
+
+  if (type === "heading") {
+    const tag = node.tag === "h1" ? "h1" : "h2";
+    const content = renderInlineChildren(children, `${key}-inline`);
+    return tag === "h1" ? (
+      <h1 key={key} className="text-3xl font-bold text-slate-900">{content}</h1>
+    ) : (
+      <h2 key={key} className="text-2xl font-semibold text-slate-900">{content}</h2>
+    );
+  }
+
+  if (type === "quote") {
+    return <blockquote key={key} className="border-l-4 border-slate-300 pl-3 italic text-slate-700">{renderInlineChildren(children, `${key}-inline`)}</blockquote>;
+  }
+
+  return <p key={key} className="leading-relaxed text-slate-700">{renderInlineChildren(children, `${key}-inline`)}</p>;
+}
+
 function renderLexicalNodes(value?: SerializedEditorState): ReactNode[] {
   if (!value || !("root" in value)) return [];
   const blocks = (value as { root?: { children?: Array<Record<string, unknown>> } }).root?.children;
   if (!Array.isArray(blocks)) return [];
 
-  return blocks.map((block, idx) => {
-    const type = typeof block.type === "string" ? block.type : "paragraph";
-    const children = Array.isArray(block.children) ? (block.children as Array<Record<string, unknown>>) : [];
-
-    const content = children.map((child, cidx) => {
-      const text = typeof child.text === "string" ? child.text : "";
-      const format = typeof child.format === "number" ? child.format : 0;
-      const style = typeof child.style === "string" ? child.style : undefined;
-      return <span key={`t-${idx}-${cidx}`}>{applyFormat(text, format, style, `t-${idx}-${cidx}`)}</span>;
-    });
-
-    if (type === "heading") {
-      const tag = block.tag === "h1" ? "h1" : "h2";
-      return tag === "h1" ? (
-        <h1 key={`b-${idx}`} className="text-3xl font-bold text-slate-900">{content}</h1>
-      ) : (
-        <h2 key={`b-${idx}`} className="text-2xl font-semibold text-slate-900">{content}</h2>
-      );
-    }
-
-    if (type === "quote") {
-      return (
-        <blockquote key={`b-${idx}`} className="border-l-4 border-slate-300 pl-3 italic text-slate-700">{content}</blockquote>
-      );
-    }
-
-    return <p key={`b-${idx}`} className="leading-relaxed text-slate-700">{content}</p>;
-  });
+  return blocks.map((block, idx) => renderLexicalNode(block, `b-${idx}`));
 }
 
 export function DocumentEditor({ id, initialTitle, initialBlocksJson }: DocumentEditorProps) {
