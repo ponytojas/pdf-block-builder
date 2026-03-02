@@ -11,12 +11,13 @@ type DocumentEditorProps = {
 };
 
 type BlockType = "heading" | "paragraph" | "spacer";
+type BlockSize = "sm" | "md" | "lg";
 
 type Block = {
   id: string;
   type: BlockType;
   content?: string;
-  size?: "sm" | "md" | "lg";
+  size?: BlockSize;
 };
 
 function makeId() {
@@ -48,6 +49,28 @@ function parseInitialBlocks(raw: string): Block[] {
   }
 }
 
+function sizeClass(type: BlockType, size: BlockSize = "md") {
+  if (type === "heading") {
+    if (size === "sm") return "text-xl";
+    if (size === "lg") return "text-4xl";
+    return "text-3xl";
+  }
+
+  if (type === "paragraph") {
+    if (size === "sm") return "text-sm";
+    if (size === "lg") return "text-lg";
+    return "text-base";
+  }
+
+  return "";
+}
+
+function spacerHeight(size: BlockSize = "md") {
+  if (size === "sm") return "h-4";
+  if (size === "lg") return "h-12";
+  return "h-8";
+}
+
 export function DocumentEditor({ id, initialTitle, initialBlocksJson }: DocumentEditorProps) {
   const [title, setTitle] = useState(initialTitle);
   const [blocks, setBlocks] = useState<Block[]>(() => parseInitialBlocks(initialBlocksJson));
@@ -58,8 +81,12 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson }: Document
   const titleError = trimmedTitle.length === 0 ? "Title cannot be empty." : "";
 
   const blocksJson = useMemo(() => JSON.stringify(blocks, null, 2), [blocks]);
+  const initialBlocksNormalized = useMemo(() => {
+    const parsed = parseInitialBlocks(initialBlocksJson);
+    return JSON.stringify(parsed, null, 2);
+  }, [initialBlocksJson]);
 
-  const isDirty = title !== initialTitle || blocksJson !== initialBlocksJson;
+  const isDirty = title !== initialTitle || blocksJson !== initialBlocksNormalized;
   const isValid = !titleError;
 
   function addBlock(type: BlockType) {
@@ -137,73 +164,106 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson }: Document
         {titleError ? <p className="text-xs text-red-600">{titleError}</p> : null}
       </div>
 
-      <div className="space-y-3 rounded-md border border-slate-200 p-3">
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={() => addBlock("heading")}>
-            + Heading
-          </Button>
-          <Button type="button" variant="outline" onClick={() => addBlock("paragraph")}>
-            + Paragraph
-          </Button>
-          <Button type="button" variant="outline" onClick={() => addBlock("spacer")}>
-            + Spacer
-          </Button>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-3 rounded-md border border-slate-200 p-3">
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => addBlock("heading")}>
+              + Heading
+            </Button>
+            <Button type="button" variant="outline" onClick={() => addBlock("paragraph")}>
+              + Paragraph
+            </Button>
+            <Button type="button" variant="outline" onClick={() => addBlock("spacer")}>
+              + Spacer
+            </Button>
+          </div>
+
+          {blocks.length === 0 ? (
+            <p className="rounded-md border border-dashed border-slate-300 p-3 text-sm text-slate-500">
+              No blocks yet. Add your first block.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {blocks.map((block, index) => (
+                <li key={block.id} className="space-y-2 rounded-md border border-slate-200 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">
+                      #{index + 1} · {block.type}
+                    </span>
+                    <div className="flex gap-1">
+                      <Button type="button" variant="outline" onClick={() => moveBlock(block.id, -1)} disabled={index === 0}>
+                        ↑
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => moveBlock(block.id, 1)}
+                        disabled={index === blocks.length - 1}
+                      >
+                        ↓
+                      </Button>
+                      <Button type="button" variant="outline" onClick={() => removeBlock(block.id)}>
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+
+                  {block.type !== "spacer" ? (
+                    <textarea
+                      value={block.content ?? ""}
+                      onChange={(event) => updateBlock(block.id, { content: event.target.value })}
+                      className="min-h-20 w-full rounded-md border border-slate-300 p-2 text-sm outline-none ring-offset-white focus-visible:ring-2"
+                    />
+                  ) : null}
+
+                  <div className="flex items-center gap-2 text-sm">
+                    <label>Size</label>
+                    <select
+                      value={block.size ?? "md"}
+                      onChange={(event) => updateBlock(block.id, { size: event.target.value as BlockSize })}
+                      className="h-8 rounded-md border border-slate-300 px-2"
+                    >
+                      <option value="sm">Small</option>
+                      <option value="md">Medium</option>
+                      <option value="lg">Large</option>
+                    </select>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
-        {blocks.length === 0 ? (
-          <p className="rounded-md border border-dashed border-slate-300 p-3 text-sm text-slate-500">
-            No blocks yet. Add your first block.
-          </p>
-        ) : (
-          <ul className="space-y-3">
-            {blocks.map((block, index) => (
-              <li key={block.id} className="space-y-2 rounded-md border border-slate-200 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">
-                    #{index + 1} · {block.type}
-                  </span>
-                  <div className="flex gap-1">
-                    <Button type="button" variant="outline" onClick={() => moveBlock(block.id, -1)} disabled={index === 0}>
-                      ↑
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => moveBlock(block.id, 1)}
-                      disabled={index === blocks.length - 1}
-                    >
-                      ↓
-                    </Button>
-                    <Button type="button" variant="outline" onClick={() => removeBlock(block.id)}>
-                      Remove
-                    </Button>
-                  </div>
-                </div>
+        <div className="space-y-3 rounded-md border border-slate-200 p-3">
+          <h3 className="text-sm font-semibold text-slate-700">Live preview</h3>
+          <div className="min-h-72 rounded-md border border-slate-200 bg-slate-50 p-5">
+            {blocks.length === 0 ? (
+              <p className="text-sm text-slate-500">Add blocks to see the preview.</p>
+            ) : (
+              <div className="space-y-2">
+                {blocks.map((block) => {
+                  if (block.type === "spacer") {
+                    return <div key={block.id} className={`${spacerHeight(block.size)} border-b border-dashed border-slate-200`} />;
+                  }
 
-                {block.type !== "spacer" ? (
-                  <textarea
-                    value={block.content ?? ""}
-                    onChange={(event) => updateBlock(block.id, { content: event.target.value })}
-                    className="min-h-20 w-full rounded-md border border-slate-300 p-2 text-sm outline-none ring-offset-white focus-visible:ring-2"
-                  />
-                ) : null}
+                  if (block.type === "heading") {
+                    return (
+                      <h4 key={block.id} className={`font-semibold text-slate-900 ${sizeClass(block.type, block.size)}`}>
+                        {block.content || "Heading"}
+                      </h4>
+                    );
+                  }
 
-                <div className="flex items-center gap-2 text-sm">
-                  <label>Size</label>
-                  <select
-                    value={block.size ?? "md"}
-                    onChange={(event) => updateBlock(block.id, { size: event.target.value as Block["size"] })}
-                    className="h-8 rounded-md border border-slate-300 px-2"
-                  >
-                    <option value="sm">Small</option>
-                    <option value="md">Medium</option>
-                    <option value="lg">Large</option>
-                  </select>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+                  return (
+                    <p key={block.id} className={`leading-relaxed text-slate-700 ${sizeClass(block.type, block.size)}`}>
+                      {block.content || "Paragraph text"}
+                    </p>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       <details className="rounded-md border border-slate-200 p-3">
