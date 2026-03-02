@@ -111,6 +111,12 @@ function spacerHeight(size: Block["size"]) {
   return size === "sm" ? 10 : size === "lg" ? 28 : 18;
 }
 
+function mapWidthFactor(size: Block["size"]) {
+  if (size === "sm") return 0.55;
+  if (size === "lg") return 0.9;
+  return 0.72;
+}
+
 function ensurePage(pdf: PDFDocument, page: PDFPage, y: number) {
   if (y >= 72) return { page, y };
   const next = pdf.addPage([595.28, 841.89]);
@@ -381,7 +387,7 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
         const image = await pdf.embedPng(mapData.png);
 
         // Preserve aspect ratio to avoid flattening/distortion.
-        const imgW = contentWidth * 0.72;
+        const imgW = contentWidth * mapWidthFactor(block.size);
         const imgH = (image.height / image.width) * imgW;
 
         if (y - imgH < 72) {
