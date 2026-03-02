@@ -308,7 +308,7 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
       const fontSize = sizeToFont(block.size, isHeading);
 
       let prefixRuns: TextRun[] = [];
-      if (line.kind === "quote") prefixRuns = [{ text: "❝ ", color: { r: 0.35, g: 0.35, b: 0.35 } }];
+      if (line.kind === "quote") prefixRuns = [{ text: "> ", color: { r: 0.35, g: 0.35, b: 0.35 } }];
       if (line.kind === "listItem") {
         prefixRuns = [{ text: line.orderedIndex ? `${line.orderedIndex}. ` : "• " }];
       }
