@@ -1,15 +1,18 @@
 "use client";
 
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { SerializedEditorState } from "lexical";
 
 import { Editor } from "@/components/blocks/editor-00/editor";
 import { Button } from "@/components/ui/button";
+import { copy, type Lang } from "@/lib/i18n";
 
 type DocumentEditorProps = {
   id: string;
   initialTitle: string;
   initialBlocksJson: string;
+  lang: Lang;
 };
 
 type BlockType = "heading" | "paragraph" | "spacer" | "map";
@@ -225,14 +228,16 @@ function renderLexicalNodes(value?: SerializedEditorState): ReactNode[] {
   return blocks.map((block, idx) => renderLexicalNode(block, `b-${idx}`));
 }
 
-export function DocumentEditor({ id, initialTitle, initialBlocksJson }: DocumentEditorProps) {
+export function DocumentEditor({ id, initialTitle, initialBlocksJson, lang }: DocumentEditorProps) {
+  const router = useRouter();
+  const t = copy[lang];
   const [title, setTitle] = useState(initialTitle);
   const [blocks, setBlocks] = useState<Block[]>(() => parseInitialBlocks(initialBlocksJson));
   const [status, setStatus] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
   const trimmedTitle = title.trim();
-  const titleError = trimmedTitle.length === 0 ? "Title cannot be empty." : "";
+  const titleError = trimmedTitle.length === 0 ? (lang === "es" ? "El título no puede estar vacío." : "Title cannot be empty.") : "";
 
   const blocksJson = useMemo(() => JSON.stringify(blocks, null, 2), [blocks]);
   const initialBlocksNormalized = useMemo(() => JSON.stringify(parseInitialBlocks(initialBlocksJson), null, 2), [initialBlocksJson]);
@@ -273,9 +278,23 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson }: Document
     });
   }
 
+  async function onDelete() {
+    if (!confirm(t.confirmDelete)) return;
+    setStatus(t.deleting);
+
+    const response = await fetch(`/api/documents/${id}`, { method: "DELETE" });
+    if (!response.ok) {
+      setStatus(lang === "es" ? "No se pudo borrar el documento." : "Could not delete document.");
+      return;
+    }
+
+    router.push(`/?lang=${lang}`);
+    router.refresh();
+  }
+
   async function onSave() {
     if (!isValid) {
-      setStatus("Please fix validation errors before saving.");
+      setStatus(lang === "es" ? "Corrige los errores antes de guardar." : "Please fix validation errors before saving.");
       return;
     }
 
@@ -291,13 +310,13 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson }: Document
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { error?: string; details?: string } | null;
-        setStatus(payload?.details || payload?.error || "Could not save document.");
+        setStatus(payload?.details || payload?.error || (lang === "es" ? "No se pudo guardar el documento." : "Could not save document."));
         return;
       }
 
-      setStatus("Saved");
+      setStatus(lang === "es" ? "Guardado" : "Saved");
     } catch {
-      setStatus("Network error while saving.");
+      setStatus(lang === "es" ? "Error de red al guardar." : "Network error while saving.");
     } finally {
       setIsSaving(false);
     }
@@ -371,7 +390,7 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson }: Document
         </div>
 
         <div className="space-y-3 rounded-md border border-slate-200 p-3">
-          <h3 className="text-sm font-semibold text-slate-700">Live preview</h3>
+          <h3 className="text-sm font-semibold text-slate-700">{lang === "es" ? "Vista previa" : "Live preview"}</h3>
           <div className="min-h-72 rounded-md border border-slate-200 bg-slate-50 p-5">
             {blocks.length === 0 ? (
               <p className="text-sm text-slate-500">Add blocks to see the preview.</p>
@@ -412,13 +431,14 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson }: Document
       </div>
 
       <details className="rounded-md border border-slate-200 p-3">
-        <summary className="cursor-pointer text-sm font-medium">JSON output (read-only)</summary>
+        <summary className="cursor-pointer text-sm font-medium">{lang === "es" ? "Salida JSON (solo lectura)" : "JSON output (read-only)"}</summary>
         <pre className="mt-3 overflow-auto rounded bg-slate-50 p-3 text-xs">{blocksJson}</pre>
       </details>
 
       <div className="flex items-center gap-3">
-        <Button onClick={onSave} disabled={isSaving || !isDirty || !isValid}>{isSaving ? "Saving..." : "Save"}</Button>
-        {status ? <span className={`text-sm ${status === "Saved" ? "text-emerald-700" : "text-slate-600"}`}>{status}</span> : isDirty ? <span className="text-sm text-amber-700">Unsaved changes</span> : <span className="text-sm text-slate-500">No changes</span>}
+        <Button type="button" variant="outline" onClick={onDelete}>{t.deleteDocument}</Button>
+        <Button onClick={onSave} disabled={isSaving || !isDirty || !isValid}>{isSaving ? (lang === "es" ? "Guardando..." : "Saving...") : (lang === "es" ? "Guardar" : "Save")}</Button>
+        {status ? <span className={`text-sm ${status === "Saved" || status === "Guardado" ? "text-emerald-700" : "text-slate-600"}`}>{status}</span> : isDirty ? <span className="text-sm text-amber-700">{lang === "es" ? "Cambios sin guardar" : "Unsaved changes"}</span> : <span className="text-sm text-slate-500">{lang === "es" ? "Sin cambios" : "No changes"}</span>}
       </div>
     </div>
   );

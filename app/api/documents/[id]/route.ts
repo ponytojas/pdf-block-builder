@@ -31,6 +31,17 @@ export async function GET(_: Request, { params }: Params) {
   }
 }
 
+export async function DELETE(_: Request, { params }: Params) {
+  try {
+    const { id } = await params;
+    await prisma.document.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json({ error: "Failed to delete document" }, { status: 500 });
+  }
+}
+
 export async function PATCH(request: Request, { params }: Params) {
   try {
     const { id } = await params;
