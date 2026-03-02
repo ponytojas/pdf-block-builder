@@ -13,7 +13,6 @@ type TextRun = {
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;
-  code?: boolean;
   color?: { r: number; g: number; b: number };
 };
 
@@ -25,41 +24,35 @@ type ParsedLine = {
 
 function hexToRgb(color?: string): { r: number; g: number; b: number } | undefined {
   if (!color) return undefined;
-  const value = color.trim().toLowerCase();
-  const match = value.match(/^#([0-9a-f]{6})$/i);
-  if (!match) return undefined;
-  const n = match[1];
-  const r = parseInt(n.slice(0, 2), 16) / 255;
-  const g = parseInt(n.slice(2, 4), 16) / 255;
-  const b = parseInt(n.slice(4, 6), 16) / 255;
-  return { r, g, b };
+  const m = color.trim().toLowerCase().match(/^#([0-9a-f]{6})$/i);
+  if (!m) return undefined;
+  const v = m[1];
+  return {
+    r: parseInt(v.slice(0, 2), 16) / 255,
+    g: parseInt(v.slice(2, 4), 16) / 255,
+    b: parseInt(v.slice(4, 6), 16) / 255,
+  };
 }
 
 function parseInlineStyle(style?: string): { r: number; g: number; b: number } | undefined {
   if (!style) return undefined;
-  const entries = style.split(";").map((p) => p.trim());
-  for (const item of entries) {
-    const [k, v] = item.split(":").map((x) => x?.trim());
-    if (k === "color" && v) {
-      return hexToRgb(v);
-    }
+  for (const part of style.split(";")) {
+    const [k, v] = part.split(":").map((x) => x?.trim());
+    if (k === "color" && v) return hexToRgb(v);
   }
   return undefined;
 }
 
 function textRunsFromChildren(children: Array<Record<string, unknown>>): TextRun[] {
   const out: TextRun[] = [];
-
   for (const child of children) {
     const type = typeof child.type === "string" ? child.type : "text";
     if (type === "linebreak") {
       out.push({ text: "\n" });
       continue;
     }
-
     const text = typeof child.text === "string" ? child.text : "";
     if (!text) continue;
-
     const format = typeof child.format === "number" ? child.format : 0;
     out.push({
       text,
@@ -67,11 +60,9 @@ function textRunsFromChildren(children: Array<Record<string, unknown>>): TextRun
       italic: Boolean(format & 2),
       strike: Boolean(format & 4),
       underline: Boolean(format & 8),
-      code: Boolean(format & 16),
       color: parseInlineStyle(typeof child.style === "string" ? child.style : undefined),
     });
   }
-
   return out;
 }
 
@@ -87,14 +78,12 @@ function parseLexicalLines(editorState: unknown): ParsedLine[] {
     const type = typeof node.type === "string" ? node.type : "paragraph";
 
     if (type === "list") {
-      const listType = node.listType === "number" ? "number" : "bullet";
+      const ordered = node.listType === "number";
       const items = Array.isArray(node.children) ? (node.children as Array<Record<string, unknown>>) : [];
       items.forEach((item, idx) => {
         const itemChildren = Array.isArray(item.children) ? (item.children as Array<Record<string, unknown>>) : [];
         const runs = textRunsFromChildren(itemChildren);
-        if (runs.length) {
-          lines.push({ kind: "listItem", orderedIndex: listType === "number" ? idx + 1 : undefined, runs });
-        }
+        if (runs.length) lines.push({ kind: "listItem", orderedIndex: ordered ? idx + 1 : undefined, runs });
       });
       continue;
     }
@@ -103,33 +92,21 @@ function parseLexicalLines(editorState: unknown): ParsedLine[] {
     const runs = textRunsFromChildren(nodeChildren);
     if (!runs.length) continue;
 
-    if (type === "heading") {
-      lines.push({ kind: "heading", runs });
-    } else if (type === "quote") {
-      lines.push({ kind: "quote", runs });
-    } else {
-      lines.push({ kind: "paragraph", runs });
-    }
+    if (type === "heading") lines.push({ kind: "heading", runs });
+    else if (type === "quote") lines.push({ kind: "quote", runs });
+    else lines.push({ kind: "paragraph", runs });
   }
 
   return lines;
 }
 
 function sizeToFont(size: Block["size"], heading = false) {
-  if (heading) {
-    if (size === "sm") return 18;
-    if (size === "lg") return 30;
-    return 24;
-  }
-  if (size === "sm") return 10;
-  if (size === "lg") return 15;
-  return 12;
+  if (heading) return size === "sm" ? 18 : size === "lg" ? 30 : 24;
+  return size === "sm" ? 10 : size === "lg" ? 15 : 12;
 }
 
 function spacerHeight(size: Block["size"]) {
-  if (size === "sm") return 10;
-  if (size === "lg") return 28;
-  return 18;
+  return size === "sm" ? 10 : size === "lg" ? 28 : 18;
 }
 
 function ensurePage(pdf: PDFDocument, page: PDFPage, y: number) {
@@ -144,64 +121,88 @@ function addLinkAnnotation(page: PDFPage, x: number, y: number, width: number, h
     Subtype: "Link",
     Rect: [x, y, x + width, y + height],
     Border: [0, 0, 0],
-    A: {
-      Type: "Action",
-      S: "URI",
-      URI: PDFString.of(url),
-    },
+    A: { Type: "Action", S: "URI", URI: PDFString.of(url) },
   });
 
-  const linkRef = page.doc.context.register(link);
+  const ref = page.doc.context.register(link);
   const annots = page.node.lookup(PDFName.of("Annots"));
-
-  if (annots) {
-    (annots as any).push(linkRef);
-  } else {
-    page.node.set(PDFName.of("Annots"), page.doc.context.obj([linkRef]));
-  }
+  if (annots) (annots as any).push(ref);
+  else page.node.set(PDFName.of("Annots"), page.doc.context.obj([ref]));
 }
 
-function drawRuns(
-  page: PDFPage,
-  runs: TextRun[],
-  x: number,
-  y: number,
-  size: number,
-  fonts: { regular: PDFFont; bold: PDFFont; italic: PDFFont; boldItalic: PDFFont }
-) {
-  let cursorX = x;
+function pickFont(run: TextRun, fonts: { regular: PDFFont; bold: PDFFont; italic: PDFFont; boldItalic: PDFFont }) {
+  if (run.bold && run.italic) return fonts.boldItalic;
+  if (run.bold) return fonts.bold;
+  if (run.italic) return fonts.italic;
+  return fonts.regular;
+}
 
+function tokenizeRuns(runs: TextRun[]): TextRun[] {
+  const out: TextRun[] = [];
   for (const run of runs) {
     if (run.text === "\n") {
+      out.push(run);
+      continue;
+    }
+    const parts = run.text.split(/(\s+)/);
+    for (const p of parts) {
+      if (!p) continue;
+      out.push({ ...run, text: p });
+    }
+  }
+  return out;
+}
+
+function drawWrappedRuns(
+  pdf: PDFDocument,
+  page: PDFPage,
+  y: number,
+  x: number,
+  maxWidth: number,
+  size: number,
+  runs: TextRun[],
+  fonts: { regular: PDFFont; bold: PDFFont; italic: PDFFont; boldItalic: PDFFont }
+) {
+  let currentPage = page;
+  let currentY = y;
+  let cursorX = x;
+  const lineHeight = size + 6;
+
+  const tokens = tokenizeRuns(runs);
+
+  for (const token of tokens) {
+    if (token.text === "\n") {
+      currentY -= lineHeight;
+      ({ page: currentPage, y: currentY } = ensurePage(pdf, currentPage, currentY));
+      cursorX = x;
       continue;
     }
 
-    const font = run.bold && run.italic ? fonts.boldItalic : run.bold ? fonts.bold : run.italic ? fonts.italic : fonts.regular;
-    const color = run.color ?? { r: 0.07, g: 0.1, b: 0.16 };
+    const font = pickFont(token, fonts);
+    const width = font.widthOfTextAtSize(token.text, size);
 
-    page.drawText(run.text, {
-      x: cursorX,
-      y,
-      size,
-      font,
-      color: rgb(color.r, color.g, color.b),
-    });
+    if (cursorX + width > x + maxWidth && cursorX > x) {
+      currentY -= lineHeight;
+      ({ page: currentPage, y: currentY } = ensurePage(pdf, currentPage, currentY));
+      cursorX = x;
+    }
 
-    const width = font.widthOfTextAtSize(run.text, size);
+    const color = token.color ?? { r: 0.07, g: 0.1, b: 0.16 };
+    currentPage.drawText(token.text, { x: cursorX, y: currentY, size, font, color: rgb(color.r, color.g, color.b) });
 
-    if (run.underline) {
-      page.drawLine({
-        start: { x: cursorX, y: y - 1.5 },
-        end: { x: cursorX + width, y: y - 1.5 },
+    if (token.underline) {
+      currentPage.drawLine({
+        start: { x: cursorX, y: currentY - 1.5 },
+        end: { x: cursorX + width, y: currentY - 1.5 },
         thickness: 0.8,
         color: rgb(color.r, color.g, color.b),
       });
     }
 
-    if (run.strike) {
-      page.drawLine({
-        start: { x: cursorX, y: y + size * 0.32 },
-        end: { x: cursorX + width, y: y + size * 0.32 },
+    if (token.strike) {
+      currentPage.drawLine({
+        start: { x: cursorX, y: currentY + size * 0.32 },
+        end: { x: cursorX + width, y: currentY + size * 0.32 },
         thickness: 0.8,
         color: rgb(color.r, color.g, color.b),
       });
@@ -209,11 +210,33 @@ function drawRuns(
 
     cursorX += width;
   }
+
+  return { page: currentPage, y: currentY - lineHeight };
+}
+
+async function resolveMapImage(query: string): Promise<Uint8Array | null> {
+  try {
+    const geocode = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`,
+      { headers: { "User-Agent": "pdf-builder/1.0" } }
+    );
+    if (!geocode.ok) return null;
+    const data = (await geocode.json()) as Array<{ lat?: string; lon?: string }>;
+    const point = data[0];
+    if (!point?.lat || !point?.lon) return null;
+
+    const staticUrl = `https://staticmap.openstreetmap.de/staticmap.php?center=${point.lat},${point.lon}&zoom=14&size=900x350&markers=${point.lat},${point.lon},red-pushpin`;
+    const imgResp = await fetch(staticUrl);
+    if (!imgResp.ok) return null;
+    return new Uint8Array(await imgResp.arrayBuffer());
+  } catch {
+    return null;
+  }
 }
 
 export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  let page = pdf.addPage([595.28, 841.89]); // A4
+  let page = pdf.addPage([595.28, 841.89]);
 
   const fonts = {
     regular: await pdf.embedFont(StandardFonts.Helvetica),
@@ -224,6 +247,7 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
 
   let y = page.getHeight() - 48;
   const left = 48;
+  const contentWidth = 500;
 
   const safeTitle = title?.trim() || "Untitled";
   page.drawText(safeTitle, { x: left, y, size: 24, font: fonts.bold, color: rgb(0.07, 0.1, 0.16) });
@@ -249,75 +273,48 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
       const query = block.mapQuery?.trim() || "Madrid";
       const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 
-      page.drawText(`Map: ${query}`, {
-        x: left,
-        y,
-        size: 12,
-        font: fonts.bold,
-        color: rgb(0.1, 0.12, 0.2),
-      });
+      page.drawText(`Map: ${query}`, { x: left, y, size: 12, font: fonts.bold, color: rgb(0.1, 0.12, 0.2) });
       y -= 18;
 
-      page.drawRectangle({
-        x: left,
-        y: y - 100,
-        width: 500,
-        height: 100,
-        borderColor: rgb(0.7, 0.7, 0.7),
-        borderWidth: 1,
-      });
-      page.drawText("Open in Google Maps:", {
-        x: left + 10,
-        y: y - 24,
-        size: 11,
-        font: fonts.regular,
-        color: rgb(0.3, 0.3, 0.3),
-      });
+      const mapPng = await resolveMapImage(query);
+      if (mapPng) {
+        const image = await pdf.embedPng(mapPng);
+        const imgH = 170;
+        page.drawImage(image, { x: left, y: y - imgH, width: contentWidth, height: imgH });
+        y -= imgH + 10;
+      } else {
+        page.drawRectangle({ x: left, y: y - 100, width: contentWidth, height: 100, borderColor: rgb(0.7, 0.7, 0.7), borderWidth: 1 });
+        page.drawText("[Map screenshot unavailable]", { x: left + 10, y: y - 48, size: 11, font: fonts.regular, color: rgb(0.45, 0.45, 0.45) });
+        y -= 110;
+      }
 
-      const linkX = left + 10;
-      const linkY = y - 42;
       const linkSize = 10;
-
-      page.drawText(mapUrl, {
-        x: linkX,
-        y: linkY,
-        size: linkSize,
-        font: fonts.regular,
-        color: rgb(0.12, 0.35, 0.85),
-      });
-
-      const linkWidth = fonts.regular.widthOfTextAtSize(mapUrl, linkSize);
-      addLinkAnnotation(page, linkX, linkY - 2, linkWidth, linkSize + 4, mapUrl);
-
-      y -= 118;
+      page.drawText(mapUrl, { x: left, y, size: linkSize, font: fonts.regular, color: rgb(0.12, 0.35, 0.85) });
+      addLinkAnnotation(page, left, y - 2, fonts.regular.widthOfTextAtSize(mapUrl, linkSize), linkSize + 4, mapUrl);
+      y -= 18;
       continue;
     }
 
     const parsedLines = parseLexicalLines(block.editorState);
     if (!parsedLines.length) {
-      parsedLines.push({
-        kind: block.type === "heading" ? "heading" : "paragraph",
-        runs: [{ text: block.type === "heading" ? "Heading" : "Paragraph" }],
-      });
+      parsedLines.push({ kind: block.type === "heading" ? "heading" : "paragraph", runs: [{ text: block.type === "heading" ? "Heading" : "Paragraph" }] });
     }
 
     for (const line of parsedLines) {
       ({ page, y } = ensurePage(pdf, page, y));
-
       const isHeading = line.kind === "heading";
       const fontSize = sizeToFont(block.size, isHeading);
 
-      let prefixRuns: TextRun[] = [];
-      if (line.kind === "quote") prefixRuns = [{ text: "> ", color: { r: 0.35, g: 0.35, b: 0.35 } }];
-      if (line.kind === "listItem") {
-        prefixRuns = [{ text: line.orderedIndex ? `${line.orderedIndex}. ` : "• " }];
-      }
+      let prefix: TextRun[] = [];
+      if (line.kind === "quote") prefix = [{ text: "> ", color: { r: 0.35, g: 0.35, b: 0.35 } }];
+      if (line.kind === "listItem") prefix = [{ text: line.orderedIndex ? `${line.orderedIndex}. ` : "• " }];
 
-      drawRuns(page, [...prefixRuns, ...line.runs], left, y, fontSize, fonts);
-      y -= isHeading ? fontSize + 8 : fontSize + 6;
+      const drawn = drawWrappedRuns(pdf, page, y, left, contentWidth, fontSize, [...prefix, ...line.runs], fonts);
+      page = drawn.page;
+      y = drawn.y;
     }
 
-    y -= 6;
+    y -= 4;
   }
 
   return pdf.save();
