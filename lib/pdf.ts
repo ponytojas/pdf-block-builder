@@ -257,12 +257,32 @@ async function resolveCoordinates(query: string, cached?: { lat?: number; lon?: 
   }
 }
 
-async function resolveMapImage(lat: number, lon: number): Promise<Uint8Array | null> {
+function latLonToTile(lat: number, lon: number, zoom: number) {
+  const latRad = (lat * Math.PI) / 180;
+  const n = 2 ** zoom;
+  const x = ((lon + 180) / 360) * n;
+  const y = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  return { x, y };
+}
+
+async function resolveMapImage(lat: number, lon: number): Promise<{ png: Uint8Array; markerX: number; markerY: number } | null> {
   try {
-    const staticUrl = `https://static-maps.yandex.ru/1.x/?ll=${lon},${lat}&size=650,300&z=14&l=map&pt=${lon},${lat},pm2rdm`;
-    const imgResp = await fetch(staticUrl);
+    const zoom = 14;
+    const tile = latLonToTile(lat, lon, zoom);
+    const tileX = Math.floor(tile.x);
+    const tileY = Math.floor(tile.y);
+    const markerX = (tile.x - tileX) * 256;
+    const markerY = (tile.y - tileY) * 256;
+
+    const tileUrl = `https://tile.openstreetmap.org/${zoom}/${tileX}/${tileY}.png`;
+    const imgResp = await fetch(tileUrl, { headers: { "User-Agent": "pdf-builder/1.0" } });
     if (!imgResp.ok) return null;
-    return new Uint8Array(await imgResp.arrayBuffer());
+
+    return {
+      png: new Uint8Array(await imgResp.arrayBuffer()),
+      markerX,
+      markerY,
+    };
   } catch {
     return null;
   }
@@ -313,12 +333,17 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
       page.drawText(`Map: ${query}`, { x: left, y, size: 12, font: fonts.bold, color: rgb(0.1, 0.12, 0.2) });
       y -= 18;
 
-      const mapPng = coords ? await resolveMapImage(coords.lat, coords.lon) : null;
-      if (mapPng) {
-        const image = await pdf.embedPng(mapPng);
+      const mapData = coords ? await resolveMapImage(coords.lat, coords.lon) : null;
+      if (mapData) {
+        const image = await pdf.embedPng(mapData.png);
         const imgH = 170;
         const imgY = y - imgH;
         page.drawImage(image, { x: left, y: imgY, width: contentWidth, height: imgH });
+
+        const markerDrawX = left + (mapData.markerX / 256) * contentWidth;
+        const markerDrawY = imgY + ((256 - mapData.markerY) / 256) * imgH;
+        page.drawCircle({ x: markerDrawX, y: markerDrawY, size: 5, color: rgb(0.85, 0.1, 0.1), borderWidth: 1, borderColor: rgb(1, 1, 1) });
+
         addLinkAnnotation(page, left, imgY, contentWidth, imgH, mapUrl);
         y -= imgH + 10;
       } else {
