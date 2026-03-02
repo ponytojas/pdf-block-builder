@@ -379,11 +379,20 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
       const mapData = coords ? await resolveMapImage(coords.lat, coords.lon) : null;
       if (mapData) {
         const image = await pdf.embedPng(mapData.png);
-        const imgH = 170;
-        const imgY = y - imgH;
-        page.drawImage(image, { x: left, y: imgY, width: contentWidth, height: imgH });
 
-        addLinkAnnotation(page, left, imgY, contentWidth, imgH, mapUrl);
+        // Preserve aspect ratio to avoid flattening/distortion.
+        const imgW = contentWidth;
+        const imgH = (image.height / image.width) * imgW;
+
+        if (y - imgH < 72) {
+          page = pdf.addPage([595.28, 841.89]);
+          y = page.getHeight() - 48;
+        }
+
+        const imgY = y - imgH;
+        page.drawImage(image, { x: left, y: imgY, width: imgW, height: imgH });
+
+        addLinkAnnotation(page, left, imgY, imgW, imgH, mapUrl);
         y -= imgH + 10;
       } else {
         page.drawRectangle({ x: left, y: y - 100, width: contentWidth, height: 100, borderColor: rgb(0.7, 0.7, 0.7), borderWidth: 1 });
