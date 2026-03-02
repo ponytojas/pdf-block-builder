@@ -291,7 +291,7 @@ async function resolveMapImage(lat: number, lon: number): Promise<{ png: Uint8Ar
 
   if (googleKey) {
     try {
-      const googleStatic = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lon}&zoom=16&size=1280x720&scale=2&maptype=satellite&markers=color:red|${lat},${lon}&key=${googleKey}`;
+      const googleStatic = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lon}&zoom=16&size=1280x720&scale=2&maptype=roadmap&markers=color:red|${lat},${lon}&key=${googleKey}`;
       const gResp = await fetch(googleStatic);
       if (gResp.ok) {
         return {
@@ -382,10 +382,6 @@ export async function buildPdfFromBlocks(title: string, rawBlocksJson: string): 
         const imgH = 170;
         const imgY = y - imgH;
         page.drawImage(image, { x: left, y: imgY, width: contentWidth, height: imgH });
-
-        const markerDrawX = left + (mapData.markerX / mapData.width) * contentWidth;
-        const markerDrawY = imgY + ((mapData.height - mapData.markerY) / mapData.height) * imgH;
-        page.drawCircle({ x: markerDrawX, y: markerDrawY, size: 5, color: rgb(0.85, 0.1, 0.1), borderWidth: 1, borderColor: rgb(1, 1, 1) });
 
         addLinkAnnotation(page, left, imgY, contentWidth, imgH, mapUrl);
         y -= imgH + 10;
