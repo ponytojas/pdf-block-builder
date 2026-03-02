@@ -180,9 +180,9 @@ function renderLexicalNode(node: Record<string, unknown>, key: string): ReactNod
     const listItems = children.map((child, idx) => renderLexicalNode(child, `${key}-li-${idx}`));
 
     return listType === "number" ? (
-      <ol key={key} className="list-decimal pl-6 text-slate-700">{listItems}</ol>
+      <ol key={key} className="list-decimal space-y-1 pl-6 text-slate-700 marker:text-slate-500">{listItems}</ol>
     ) : (
-      <ul key={key} className="list-disc pl-6 text-slate-700">{listItems}</ul>
+      <ul key={key} className="list-disc space-y-1 pl-6 text-slate-700 marker:text-slate-500">{listItems}</ul>
     );
   }
 
@@ -194,7 +194,7 @@ function renderLexicalNode(node: Record<string, unknown>, key: string): ReactNod
     const hasBlockChildren = children.some((child) => typeof child.type === "string" && child.type !== "text" && child.type !== "linebreak");
 
     if (hasBlockChildren) {
-      return <li key={key} className="space-y-1">{children.map((child, idx) => renderLexicalNode(child, `${key}-c-${idx}`))}</li>;
+      return <li key={key} className="space-y-2">{children.map((child, idx) => renderLexicalNode(child, `${key}-c-${idx}`))}</li>;
     }
 
     return <li key={key} className="leading-relaxed text-slate-700">{renderInlineChildren(children, `${key}-inline`)}</li>;
