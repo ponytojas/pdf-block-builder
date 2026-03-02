@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import type { SerializedEditorState } from "lexical";
 
 import { Editor } from "@/components/blocks/editor-00/editor";
@@ -127,22 +127,67 @@ function getMapEmbedUrl(query: string) {
   return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=14&output=embed`;
 }
 
-function textFromSerialized(value?: SerializedEditorState) {
-  if (!value || !("root" in value)) return "";
-  const nodes = (value as { root?: { children?: unknown[] } }).root?.children;
-  if (!Array.isArray(nodes)) return "";
+function parseInlineStyle(style?: string): CSSProperties {
+  if (!style) return {};
+  const out: React.CSSProperties = {};
+  for (const entry of style.split(";")) {
+    const [k, v] = entry.split(":").map((s) => s?.trim());
+    if (!k || !v) continue;
+    if (k === "color") out.color = v;
+    if (k === "background-color") out.backgroundColor = v;
+  }
+  return out;
+}
 
-  const lines: string[] = [];
-  for (const node of nodes) {
-    const children = (node as { children?: unknown[] })?.children;
-    if (!Array.isArray(children)) continue;
-    const text = children
-      .map((child) => ((child as { text?: unknown }).text && typeof (child as { text?: unknown }).text === "string" ? (child as { text: string }).text : ""))
-      .join("");
-    if (text.trim()) lines.push(text);
+function applyFormat(text: string, format: number, style?: string, key?: string) {
+  let node: ReactNode = text;
+  if (format & 1) node = <strong key={`${key}-b`}>{node}</strong>;
+  if (format & 2) node = <em key={`${key}-i`}>{node}</em>;
+  if (format & 8) node = <u key={`${key}-u`}>{node}</u>;
+  if (format & 4) node = <s key={`${key}-s`}>{node}</s>;
+  if (format & 16) node = <code key={`${key}-c`} className="rounded bg-slate-200 px-1 py-0.5">{node}</code>;
+
+  const inlineStyle = parseInlineStyle(style);
+  if (Object.keys(inlineStyle).length > 0) {
+    node = <span key={`${key}-style`} style={inlineStyle}>{node}</span>;
   }
 
-  return lines.join("\n");
+  return node;
+}
+
+function renderLexicalNodes(value?: SerializedEditorState): ReactNode[] {
+  if (!value || !("root" in value)) return [];
+  const blocks = (value as { root?: { children?: Array<Record<string, unknown>> } }).root?.children;
+  if (!Array.isArray(blocks)) return [];
+
+  return blocks.map((block, idx) => {
+    const type = typeof block.type === "string" ? block.type : "paragraph";
+    const children = Array.isArray(block.children) ? (block.children as Array<Record<string, unknown>>) : [];
+
+    const content = children.map((child, cidx) => {
+      const text = typeof child.text === "string" ? child.text : "";
+      const format = typeof child.format === "number" ? child.format : 0;
+      const style = typeof child.style === "string" ? child.style : undefined;
+      return <span key={`t-${idx}-${cidx}`}>{applyFormat(text, format, style, `t-${idx}-${cidx}`)}</span>;
+    });
+
+    if (type === "heading") {
+      const tag = block.tag === "h1" ? "h1" : "h2";
+      return tag === "h1" ? (
+        <h1 key={`b-${idx}`} className="text-3xl font-bold text-slate-900">{content}</h1>
+      ) : (
+        <h2 key={`b-${idx}`} className="text-2xl font-semibold text-slate-900">{content}</h2>
+      );
+    }
+
+    if (type === "quote") {
+      return (
+        <blockquote key={`b-${idx}`} className="border-l-4 border-slate-300 pl-3 italic text-slate-700">{content}</blockquote>
+      );
+    }
+
+    return <p key={`b-${idx}`} className="leading-relaxed text-slate-700">{content}</p>;
+  });
 }
 
 export function DocumentEditor({ id, initialTitle, initialBlocksJson }: DocumentEditorProps) {
@@ -310,13 +355,18 @@ export function DocumentEditor({ id, initialTitle, initialBlocksJson }: Document
                     );
                   }
 
-                  const text = textFromSerialized(block.editorState) || (block.type === "heading" ? "Heading" : "Paragraph text");
+                  const richNodes = renderLexicalNodes(block.editorState);
 
-                  if (block.type === "heading") {
-                    return <h4 key={block.id} className={`font-semibold text-slate-900 ${sizeClass(block.type, block.size)}`}>{text}</h4>;
+                  if (richNodes.length === 0) {
+                    const fallback = block.type === "heading" ? "Heading" : "Paragraph text";
+                    return block.type === "heading" ? (
+                      <h4 key={block.id} className={`font-semibold text-slate-900 ${sizeClass(block.type, block.size)}`}>{fallback}</h4>
+                    ) : (
+                      <p key={block.id} className={`leading-relaxed text-slate-700 ${sizeClass(block.type, block.size)}`}>{fallback}</p>
+                    );
                   }
 
-                  return <p key={block.id} className={`leading-relaxed text-slate-700 ${sizeClass(block.type, block.size)}`}>{text}</p>;
+                  return <div key={block.id} className="space-y-2">{richNodes}</div>;
                 })}
               </div>
             )}
