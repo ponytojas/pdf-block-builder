@@ -259,7 +259,7 @@ async function resolveCoordinates(query: string, cached?: { lat?: number; lon?: 
 
 async function resolveMapImage(lat: number, lon: number): Promise<Uint8Array | null> {
   try {
-    const staticUrl = `https://static-maps.yandex.ru/1.x/?ll=${lon},${lat}&size=900,350&z=14&l=map&pt=${lon},${lat},pm2rdm`;
+    const staticUrl = `https://static-maps.yandex.ru/1.x/?ll=${lon},${lat}&size=650,300&z=14&l=map&pt=${lon},${lat},pm2rdm`;
     const imgResp = await fetch(staticUrl);
     if (!imgResp.ok) return null;
     return new Uint8Array(await imgResp.arrayBuffer());
